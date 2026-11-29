@@ -33,17 +33,17 @@ Pull the updates with `git pull --recurse-submodules`
 `make test` will test all the subrepos
 
 `make analysis` runs Clang Static Analyzer, Rust Clippy, and Verilator lint.
-See [static analysis setup and reports](docs/static-analysis.md) for dependencies,
+See [static analysis setup and reports](docs/ci/static-analysis.md) for dependencies,
 component-specific commands, and limitations.
 Each software submodule's CI script runs its corresponding C or Rust analysis;
 Verilog lint remains a local, optional check.
 
 `make valgrind` runs Valgrind Memcheck over the native assembler and compiler
 debug suites. These checks also run automatically in both tools' CI jobs. See
-[dynamic memory analysis](docs/dynamic-analysis.md) for scope, dependencies,
+[dynamic memory analysis](docs/ci/dynamic-analysis.md) for scope, dependencies,
 and component-specific commands.
 
-See [CI dependency model](docs/ci.md) for how hosted subrepo and root workflows
+See [CI dependency model](docs/ci/ci.md) for how hosted subrepo and root workflows
 select compatible versions of sibling repositories.
 
 `source env.sh` to add `basm`, `bemu`, and `bcc` to `PATH`  
