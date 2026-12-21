@@ -31,20 +31,20 @@ If a trap handler has a return value, it uses the same convention as a function 
 Dioptase-OS additionally returns a syscall failure cause in `r2` (0 when none
 is reported); see "Error Reporting" in `Dioptase-OS/docs/syscalls.md`.
 
-## Arithmetic Helper Routines
+## Arithmetic
 
-Dioptase has no multiply, divide, or modulo instruction, so the C compiler
-lowers those operations to calls to runtime helpers: `smul`, `sdiv`, `smod`,
-`umul`, `udiv`, and `umod`. Each takes its operands in `r1` and `r2` and
-returns its result in `r1`.
+Multiply, divide, and modulo are instructions (`mul`, `div`, `divu`, `mod`,
+`modu`; see "Multiply" and "Divide" in `ISA.md`), and the C compiler emits
+them inline for `*`, `/`, and `%`. Like any other ALU instruction, each one
+writes its destination register and the flags and nothing else, so these
+operators are not calls: they leave `r1-r8` and every other register alone.
 
-These helpers have a narrower contract than ordinary functions: they may
-modify only `r1-r8`, and must preserve `r9-r31` (except `r29`, which the
-`call` itself overwrites). The compiler relies on this to keep values in
-`r9-r19` across a multiply, divide, or modulo. Every implementation (the user
-crt, kernel, and test runtimes) must honor it; in particular a helper must not
-call an ordinary function, since that callee could modify any caller-saved
-register.
+There are no arithmetic helper routines. Older toolchains lowered these
+operators to calls to `smul`, `sdiv`, `smod`, `umul`, `udiv`, and `umod`, which
+had their own register contract. The compiler no longer calls them, and the
+user crt, kernel, and test runtimes no longer define them. A runtime does not
+need to provide them, and there is no software fallback: an implementation of
+the architecture must provide the instructions.
 
 ## Stack Frame Structure
 
