@@ -81,7 +81,35 @@ Opcode is 00000
 `00000aaaaaxxxxxxxxxxxx10100ccccc` - `tncb rA, rC` (truncate to byte)  
 `00000aaaaaxxxxxxxxxxxx10101ccccc` - `tncd rA, rC` (truncate to double)  
 
-Plenty of instruction space to expand this over time - floating point stuff will likely be next  
+#### Multiply:
+`00000aaaaabbbbbxxxxxxx10110ccccc` - `mul   rA, rB, rC` (low 32 bits of `rB * rC`)  
+`00000aaaaabbbbbxxxxxxx10111ccccc` - `mulh  rA, rB, rC` (high 32 bits of the signed 64-bit product)  
+`00000aaaaabbbbbxxxxxxx11000ccccc` - `mulhu rA, rB, rC` (high 32 bits of the unsigned 64-bit product)  
+
+The low 32 bits are the same for signed and unsigned operands, so there is one `mul`.
+
+#### Divide:
+`00000aaaaabbbbbxxxxxxx11001ccccc` - `div  rA, rB, rC` (signed `rB / rC`, truncated toward zero)  
+`00000aaaaabbbbbxxxxxxx11010ccccc` - `divu rA, rB, rC` (unsigned `rB / rC`)  
+`00000aaaaabbbbbxxxxxxx11011ccccc` - `mod  rA, rB, rC` (signed remainder, sign of `rB`)  
+`00000aaaaabbbbbxxxxxxx11100ccccc` - `modu rA, rB, rC` (unsigned remainder)  
+
+Division never raises an exception:
+
+| Case | `div` | `divu` | `mod` | `modu` |
+| --- | --- | --- | --- | --- |
+| `rC == 0` | `0xFFFFFFFF` | `0xFFFFFFFF` | `rB` | `rB` |
+| `rB == 0x80000000`, `rC == -1` | `0x80000000` | (ordinary) | `0` | (ordinary) |
+
+For every other input, `div * rC + mod == rB`, and likewise for the unsigned pair.
+
+#### Bit counts:
+`00000aaaaaxxxxxxxxxxxx11101ccccc` - `clz  rA, rC` (leading zero bits; 32 if `rC == 0`)  
+`00000aaaaaxxxxxxxxxxxx11110ccccc` - `ctz  rA, rC` (trailing zero bits; 32 if `rC == 0`)  
+`00000aaaaaxxxxxxxxxxxx11111ccccc` - `popc rA, rC` (number of 1 bits)  
+
+The 5 bit operation field is now full. Bits 16-10 of the register form are still unused, so
+there is room to expand this over time - floating point stuff will likely be next  
 
 ### ALU immediate instructions
 
@@ -125,6 +153,9 @@ But i = 0x0F and y = 2 decodes as 0x000F0000
 `00001aaaaabbbbb01111iiiiiiiiiiii` - `addc rA, rB, i`  
 `00001aaaaabbbbb10000iiiiiiiiiiii` - `sub  rA, rB, i` - does `rA <- (i - rB)`, so this is different from `add rA, rB, -i`  
 `00001aaaaabbbbb10001iiiiiiiiiiii` - `subb rA, rB, i`   
+`00001aaaaabbbbb10110iiiiiiiiiiii` - `mul  rA, rB, i`  
+
+The immediate forms use the same operation numbers as the register forms.
 
 some instruction space to expand this over time
 
@@ -142,7 +173,9 @@ These rules apply to both the register and immediate ALU forms.
   - For an amount `n` with `1 <= n <= 32`, `lslc` shifts the incoming Carry into bit `n - 1` and `lsrc` shifts it into bit `32 - n`. For `n` above 32 both produce 0.
   - `rotl` / `rotr` rotate by the amount modulo 32.
 - Overflow after bitwise, shift, rotate, and sign-extend/truncate instructions is implementation-defined; software must not rely on it.
-- ALU encodings not listed above (register ops 22-31, immediate ops 18-31) are invalid instructions.
+- `mul`, `mulh`, `mulhu`, `clz`, `ctz`, `popc`: Zero and Sign come from the result as usual. Carry is cleared. Overflow is implementation-defined, as for the bitwise instructions.
+- `div`, `divu`, `mod`, `modu`: Zero and Sign come from the result as usual. Carry is cleared. Overflow is set when `rC == 0`, or for `div`/`mod` when `rB == 0x80000000` and `rC == -1`; otherwise it is cleared. Software can therefore detect both cases with `bo`.
+- ALU encodings not listed above (immediate ops 18-21 and 23-31) are invalid instructions.
 
 ### lui (Load Upper Immediate)
 
@@ -310,8 +343,8 @@ If condition is met, branches to rB + pc + 4 and stores pc + 4 in rA (set rA as 
 `0111000110xxxxxxxxxxxxaaaaabbbbb` - `bnc rA, rB`  (branch if not carry)  
 `0111000111xxxxxxxxxxxxaaaaabbbbb` - `bo rA, rB`   (branch if overflow)  
 `0111001000xxxxxxxxxxxxaaaaabbbbb` - `bno rA, rB`  (branch if not overflow)  
-`0111001001xxxxxxxxxxxxaaaaabbbbb` - `bp rA, rB`   (branch if positive)  
-`0111001010xxxxxxxxxxxxaaaaabbbbb` - `bnp rA, rB`  (branch if not positive)  
+`0111001001xxxxxxxxxxxxaaaaabbbbb` - `bps rA, rB`  (branch if positive)  
+`0111001010xxxxxxxxxxxxaaaaabbbbb` - `bnps rA, rB` (branch if not positive)  
 `0111001011xxxxxxxxxxxxaaaaabbbbb` - `bg rA, rB`   (branch if greater [signed])  
 `0111001100xxxxxxxxxxxxaaaaabbbbb` - `bge rA, rB`  (branch if greater or equal [signed])  
 `0111001101xxxxxxxxxxxxaaaaabbbbb` - `bl rA, rB`   (branch if less [signed])  
@@ -398,6 +431,36 @@ Opcode is 10110
 does `rA <- pc + i + 4`, converting pc-relative addresses into absolute addresses.
 
 `10110aaaaaiiiiiiiiiiiiiiiiiiiiii` - `adpc rA, i`
+
+### Conditional Move and Set
+
+Opcode is 10111
+
+5 bit condition code with the same meanings as the branch instructions
+(`00001` zero ... `10010` below or equal). There is no unconditional form:
+code `00000` and codes above `10010` are invalid instructions. Neither
+instruction changes the flags.
+
+`10111cccccxxxxxxxxxxx0aaaaabbbbb` - `cmov<cc> rA, rB` - if the condition is met, `rA <- rB`; otherwise `rA` is unchanged  
+`10111cccccxxxxxxxxxxx1aaaaaxxxxx` - `set<cc>  rA` - `rA <- 1` if the condition is met, otherwise `rA <- 0`  
+
+The mnemonics take the suffix of the matching branch: `cmovz`, `cmovnz`, `cmovs`, `cmovns`, `cmovc`,
+`cmovnc`, `cmovo`, `cmovno`, `cmovps`, `cmovnps`, `cmovg`, `cmovge`, `cmovl`, `cmovle`, `cmova`,
+`cmovae`, `cmovb`, `cmovbe`, and likewise `setz` ... `setbe`.
+
+```
+cmp   r1, r2
+cmovl r1, r2      # r1 = max(r1, r2), signed
+setb  r3          # r3 = (old r1 < r2), unsigned, from the same flags
+```
+
+### Instruction timing (not architectural)
+
+The ISA does not fix how many cycles an instruction takes. As a guide for
+software, on the Nexys A7 a multiply is expected to take about three cycles
+(DSP48E1 blocks) and a divide or remainder about 34 (iterative); everything
+else in this section is a single-cycle operation. The emulators execute every
+instruction as one step.
 
 ## Privileged Instructions:
 
