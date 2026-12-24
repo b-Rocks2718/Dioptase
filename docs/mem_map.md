@@ -77,6 +77,19 @@ PIT. Write a 32 bit value `n` and the timer will cause
 an interrupt every `n` clock cycles (clock at 100MHz).
 In multicore configurations, the PIT countdown is shared across cores and advanced by core 0 only. Timer interrupts are delivered to all cores.
 
+What a write does to a period that is already running, and what a write of 0
+does, is not specified, and the implementations differ. In the full emulator the
+present period ends first; then the new value applies, and 0 stops the timer
+without an interrupt. `pit.v` in Dioptase-Pipe-Full starts anew at once, and 0
+does not stop it but interrupts on every cycle. The kernel writes the register
+once, at boot.
+
+When the full emulator runs freely with a display (`--sched free` with `--vga`
+or `--headless`), it takes the time from the host: a period is `n * 10 ns` of
+real time, however many instructions the cores execute in it. If the emulator
+comes a full period late or more, it raises one interrupt, not several, and the
+next period starts then. All other runs count core 0's clock cycles.
+
 ### 0x7FE5808 - 0x7FE580B
 PS/2 mouse input stream (read-only, 32-bit little-endian). Reads `0` when no
 event is queued, otherwise one relative mouse event:
